@@ -6,6 +6,36 @@ app = FastAPI(
     version="0.1.0"
 )
 
+CLUBS = [
+    {"id": 1, "name": "IT-клуб"},
+    {"id": 2, "name": "Шахматный клуб"},
+    {"id": 3, "name": "Киноклуб"},
+]
+
+ROOMS = [
+    {"id": 1, "name": "Ауд. 214", "building": "Главный корпус", "capacity": 40},
+    {"id": 2, "name": "Ауд. 101", "building": "Главный корпус", "capacity": 120},
+    {"id": 3, "name": "Коворкинг", "building": "Научная библиотека", "capacity": 25},
+]
+
+
+@app.get("/api/clubs", summary="Список клубов")
+def list_clubs():
+    return CLUBS
+
+
+@app.get("/api/clubs/{club_id}", summary="Клуб по номеру")
+def get_club(club_id: int):
+    for club in CLUBS:
+        if club["id"] == club_id:
+            return club
+    raise HTTPException(status_code=404, detail="Клуб не найден")
+
+
+@app.get("/api/rooms", summary="Список аудиторий")
+def list_rooms():
+    return ROOMS
+
 EVENTS = [
     {"id": 1, "title": "Как устроен поиск Яндекса", "club": "IT-клуб", "room": "Аудитория 203"},
     {"id": 2, "title": "Турнир по шахматам", "club": "Шахматный клуб", "room": "Аудитория 311"}
