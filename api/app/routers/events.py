@@ -46,9 +46,12 @@ def check_business_rules(data: dict, event_id: int | None = None) -> None:
             )
 
 
-@router.get("", response_model=EventPage, summary="Список мероприятий")
+@router.get("", response_model=EventPage, summary="Список мероприятий",
+            responses={422: {"model": ErrorResponse, "description": "Некорректные фильтры или пагинация"}})
 def list_events(
     club_id: Annotated[int | None, Query(description="Только мероприятия этого клуба")] = None,
+    room_id: Annotated[int | None, Query(description="Только мероприятия этой аудитории")] = None,
+    q: Annotated[str | None, Query(min_length=2, max_length=50, description="Подстрока названия без учёта регистра")] = None,
     date_from: Annotated[date | None, Query(description="Начиная с даты, включительно")] = None,
     date_to: Annotated[date | None, Query(description="По дату, включительно")] = None,
     page: Annotated[int, Query(ge=1, description="Номер страницы")] = 1,
@@ -58,6 +61,10 @@ def list_events(
     events = sorted(storage.EVENTS.values(), key=lambda e: e["starts_at"])
     if club_id is not None:
         events = [e for e in events if e["club_id"] == club_id]
+    if room_id is not None:
+        events = [e for e in events if e["room_id"] == room_id]
+    if q is not None:
+        events = [e for e in events if q.casefold() in e["title"].casefold()]
     if date_from is not None:
         events = [e for e in events if e["starts_at"].date() >= date_from]
     if date_to is not None:
