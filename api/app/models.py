@@ -9,10 +9,11 @@ from sqlalchemy import (
     Integer,
     Table,
     func,
+    select,
     text,
 )
 from sqlalchemy.dialects.postgresql import ExcludeConstraint
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship, query_expression
 
 from app.db import Base
 
@@ -46,6 +47,7 @@ class User(Base):
 
 class Club(Base):
     __tablename__ = "clubs"
+    __table_args__ = (Index('clubs_name_casefold_key', func.lower(text('name')), unique=True),)
 
     id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
     name: Mapped[str] = mapped_column(unique=True)
@@ -102,6 +104,8 @@ class Event(Base):
     club: Mapped[Club] = relationship()
     room: Mapped[Room] = relationship()
     author: Mapped[User] = relationship()
+    tags: Mapped[list["Tag"]] = relationship(secondary="event_tags")
+    free_seats: Mapped[int | None] = query_expression()
 
 
 class Registration(Base):
@@ -125,3 +129,21 @@ class Registration(Base):
 
     event: Mapped[Event] = relationship()
     user: Mapped[User] = relationship()
+
+
+class Tag(Base):
+    __tablename__ = 'tags'
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    name: Mapped[str] = mapped_column(unique=True)
+
+
+event_tags = Table(
+    'event_tags', Base.metadata,
+    Column('event_id', ForeignKey('events.id', ondelete='CASCADE'), primary_key=True),
+    Column('tag_id', ForeignKey('tags.id', ondelete='CASCADE'), primary_key=True),
+)
+
+FREE_SEATS = Event.capacity - (
+    select(func.count()).where(Registration.event_id == Event.id, Registration.status == 'active')
+    .correlate(Event).scalar_subquery()
+)

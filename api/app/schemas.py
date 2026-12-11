@@ -1,6 +1,11 @@
 from pydantic import AwareDatetime, BaseModel, Field, model_validator, ConfigDict
 
 
+class ClubCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    name: str = Field(min_length=2, max_length=100, examples=["Клуб робототехники"])
+
+
 class Club(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -48,7 +53,21 @@ class EventUpdate(BaseModel):
 
 
 class EventRead(EventBase):
+    model_config = ConfigDict(from_attributes=True)
     id: int
+    status: str
+    club: Club
+    room: Room
+    free_seats: int = Field(description='Лимит минус активные записи', examples=[38])
+
+
+class RegistrationRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    event_id: int
+    user_id: int
+    status: str
+    created_at: AwareDatetime
 
 
 class EventPage(BaseModel):
@@ -59,4 +78,4 @@ class EventPage(BaseModel):
 
 
 class ErrorResponse(BaseModel):
-    detail: str = Field(examples=["Мероприятие не найдено"])
+    detail: str | list[dict] = Field(examples=["Мероприятие не найдено"])

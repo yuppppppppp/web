@@ -3,7 +3,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 
 from app.db import SessionLocal
-from app.models import Club, Event, Registration, Room, User
+from app.models import Club, Event, Registration, Room, User, Tag
 
 TOMSK = timezone(timedelta(hours=7))
 
@@ -12,9 +12,28 @@ def nov(day: int, hour: int, minute: int = 0) -> datetime:
     return datetime(2026, 11, day, hour, minute, tzinfo=TOMSK)
 
 
+def restore_demo_tags(session):
+    tags = {t.name: t for t in session.scalars(select(Tag)).all()}
+    for title, names in {
+        'Как устроен поиск Яндекса': ['лекция', 'IT'],
+        'Мастер-класс: Git без боли': ['IT'],
+        'Турнир по шахматам': ['турнир'],
+        'Кино: «Сталкер»': ['кино'],
+    }.items():
+        event = session.scalar(select(Event).where(Event.title == title))
+        if event is not None:
+            for name in names:
+                if name not in tags:
+                    tags[name] = Tag(name=name)
+                if tags[name] not in event.tags:
+                    event.tags.append(tags[name])
+
+
 def main() -> None:
     with SessionLocal() as session:
         if session.scalar(select(User.id).limit(1)) is not None:
+            restore_demo_tags(session)
+            session.commit()
             print("В базе уже есть данные — ничего не загружаю. Начать с нуля: make db-reset")
             return
 
@@ -63,6 +82,12 @@ def main() -> None:
             starts_at=nov(20, 18, 30), ends_at=nov(20, 19, 30), capacity=30, status="cancelled",
         )
         session.add_all([yandex, tournament, git, stalker, cancelled])
+
+        lecture, it, tournament_tag, cinema_tag = [Tag(name=name) for name in ('лекция', 'IT', 'турнир', 'кино')]
+        yandex.tags = [lecture, it]
+        git.tags = [it]
+        tournament.tags = [tournament_tag]
+        stalker.tags = [cinema_tag]
 
         session.add_all([
             Registration(event=yandex, user=anna),
