@@ -3,34 +3,52 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 
 from app.db import SessionLocal
-from app.models import Club, Event, Registration, Room, User
+from app.models import Club, Event, Registration, Room, User, Tag
 from app.security import hash_password
 
-TOMSK = timezone(timedelta(hours=7))
+DEMO_PASSWORD = 'webois-demo'
 
-DEMO_PASSWORD = "webois-demo"
+TOMSK = timezone(timedelta(hours=7))
 
 
 def nov(day: int, hour: int, minute: int = 0) -> datetime:
     return datetime(2026, 11, day, hour, minute, tzinfo=TOMSK)
 
 
+def restore_demo_tags(session):
+    tags = {t.name: t for t in session.scalars(select(Tag)).all()}
+    for title, names in {
+        'Как устроен поиск Яндекса': ['лекция', 'IT'],
+        'Мастер-класс: Git без боли': ['IT'],
+        'Турнир по шахматам': ['турнир'],
+        'Кино: «Сталкер»': ['кино'],
+    }.items():
+        event = session.scalar(select(Event).where(Event.title == title))
+        if event is not None:
+            for name in names:
+                if name not in tags:
+                    tags[name] = Tag(name=name)
+                if tags[name] not in event.tags:
+                    event.tags.append(tags[name])
+
+
 def main() -> None:
     with SessionLocal() as session:
         if session.scalar(select(User.id).limit(1)) is not None:
+            restore_demo_tags(session)
+            for user in session.scalars(select(User).where(User.password_hash == '-')):
+                user.password_hash = hash_password(DEMO_PASSWORD)
+            session.commit()
             print("В базе уже есть данные — ничего не загружаю. Начать с нуля: make db-reset")
             return
 
-        def person(email: str, full_name: str, role: str = "student") -> User:
-            return User(email=email, full_name=full_name, role=role, password_hash=hash_password(DEMO_PASSWORD))
-
-        admin = person("admin@web-ois.local", "Администратор Системы", "admin")
-        irina = person("it.club@web-ois.local", "Ирина Котова", "organizer")
-        gleb = person("chess@web-ois.local", "Глеб Ферзев", "organizer")
-        anna = person("anna@web-ois.local", "Анна Смирнова")
-        boris = person("boris@web-ois.local", "Борис Ковалёв")
-        vera = person("vera@web-ois.local", "Вера Лебедева")
-        denis = person("denis@web-ois.local", "Денис Орлов")
+        admin = User(email="admin@web-ois.local", full_name="Администратор Системы", password_hash=hash_password(DEMO_PASSWORD), role="admin")
+        irina = User(email="it.club@web-ois.local", full_name="Ирина Котова", password_hash=hash_password(DEMO_PASSWORD), role="organizer")
+        gleb = User(email="chess@web-ois.local", full_name="Глеб Ферзев", password_hash=hash_password(DEMO_PASSWORD), role="organizer")
+        anna = User(email="anna@web-ois.local", full_name="Анна Смирнова", password_hash=hash_password(DEMO_PASSWORD))
+        boris = User(email="boris@web-ois.local", full_name="Борис Ковалёв", password_hash=hash_password(DEMO_PASSWORD))
+        vera = User(email="vera@web-ois.local", full_name="Вера Лебедева", password_hash=hash_password(DEMO_PASSWORD))
+        denis = User(email="denis@web-ois.local", full_name="Денис Орлов", password_hash=hash_password(DEMO_PASSWORD))
         session.add_all([admin, irina, gleb, anna, boris, vera, denis])
 
         it_club = Club(name="IT-клуб", slug="it-club", description="Лекции и мастер-классы по разработке", organizers=[irina])
@@ -70,6 +88,12 @@ def main() -> None:
         )
         session.add_all([yandex, tournament, git, stalker, cancelled])
 
+        lecture, it, tournament_tag, cinema_tag = [Tag(name=name) for name in ('лекция', 'IT', 'турнир', 'кино')]
+        yandex.tags = [lecture, it]
+        git.tags = [it]
+        tournament.tags = [tournament_tag]
+        stalker.tags = [cinema_tag]
+
         session.add_all([
             Registration(event=yandex, user=anna),
             Registration(event=yandex, user=boris),
@@ -79,7 +103,6 @@ def main() -> None:
 
         session.commit()
         print("Демо-данные загружены: 7 пользователей, 3 клуба, 3 аудитории, 5 мероприятий, 4 записи")
-        print(f"Пароль всех демо-пользователей: {DEMO_PASSWORD}")
 
 
 if __name__ == "__main__":

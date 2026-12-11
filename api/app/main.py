@@ -1,6 +1,7 @@
 from fastapi import FastAPI
 
-from app.routers import auth, registrations, catalog, events, system
+from app.routers import catalog, events, system, registrations
+from app.routers import auth, me
 from app.admin import setup_admin
 
 TAGS = [
@@ -19,7 +20,7 @@ app = FastAPI(
 app.include_router(system.router)
 app.include_router(catalog.router)
 app.include_router(events.router)
-app.include_router(auth.router)
 app.include_router(registrations.router)
-
+app.include_router(auth.router)
+app.include_router(me.router)
 setup_admin(app)

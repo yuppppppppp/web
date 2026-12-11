@@ -5,7 +5,8 @@ from sqlalchemy import select, func, delete
 from sqlalchemy.exc import IntegrityError
 
 from app.auth import CurrentUser
-from app.schemas import ErrorResponse, UserRead, RegisterRequest, LoginRequest
+from app.schemas import ErrorResponse, UserRead, RegisterRequest, LoginRequest, PasswordChange
+from app.login_service import authenticate
 from app.db import SessionDep, violated_constraint
 from app.models import User, AuthSession
 from app.security import (
@@ -21,7 +22,7 @@ router = APIRouter(prefix="/api/auth", tags=["Вход"])
 UNAUTHORIZED = {401: {"model": ErrorResponse, "description": "Не выполнен вход"}}
 
 @router.post(
-    "/resister",
+    "/register",
     response_model=UserRead,
     status_code=status.HTTP_201_CREATED,
     responses={409: {"model": ErrorResponse, "description": "Email уже зарегистрирован"}},
@@ -46,18 +47,13 @@ def register(payload: RegisterRequest, session: SessionDep):
 @router.post(
     "/login",
     response_model=UserRead,
-    status_code=status.HTTP_201_CREATED,
-    responses={401: {"model": ErrorResponse, "description": "Неверный логин или пароль"}},
+    status_code=status.HTTP_200_OK,
+    responses={401: {"model": ErrorResponse, "description": "Неверный логин или пароль"},
+               429: {"model": ErrorResponse, "description": "Пять неудач за 15 минут"}},
     summary="Вход",
 )
 def login(payload: LoginRequest, response: Response, session: SessionDep):
-    user = session.scalars(
-        select(User).where(func.lower(User.email) == payload.email.strip().lower())
-    ).first()
-    if not verify_password(user.password_hash if user else None, payload.password):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Неверный email или пароль")
-    if not user.is_active:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Неверный email или пароль")
+    user = authenticate(session, payload.email, payload.password)
 
     token = new_session_token()
     session.add(
@@ -81,7 +77,7 @@ def login(payload: LoginRequest, response: Response, session: SessionDep):
     return user
 
 @router.post(
-    "/loguot",
+    "/logout",
     status_code=status.HTTP_204_NO_CONTENT,
     responses=UNAUTHORIZED,
     summary="Выход"
@@ -95,3 +91,18 @@ def logout(request: Request, response: Response, user: CurrentUser, session: Ses
 @router.get("/me", response_model=UserRead, responses=UNAUTHORIZED, summary="Кто я")
 def me(user: CurrentUser):
     return user
+
+
+@router.post('/password', status_code=204, summary='Сменить пароль и завершить остальные сессии',
+             responses={**UNAUTHORIZED, 400: {'model': ErrorResponse, 'description': 'Старый пароль неверен'},
+                        422: {'model': ErrorResponse, 'description': 'Новый пароль короче 15 символов'}})
+def change_password(payload: PasswordChange, request: Request, user: CurrentUser, session: SessionDep):
+    locked = session.scalar(select(User).where(User.id == user.id).with_for_update()
+                            .execution_options(populate_existing=True))
+    if not verify_password(locked.password_hash, payload.old_password):
+        raise HTTPException(400, 'Старый пароль неверен')
+    locked.password_hash = hash_password(payload.new_password)
+    current_hash = token_digest(request.cookies.get(SESSION_COOKIE, ''))
+    session.execute(delete(AuthSession).where(AuthSession.user_id == user.id,
+                                              AuthSession.token_hash != current_hash))
+    session.commit()

@@ -8,11 +8,19 @@ from app.auth import CurrentUser, ensure_can_manage
 from app.db import SessionDep, violated_constraint
 from app.models import Event, Registration, User
 from app.schemas import ErrorResponse, Participant, RegistrationRead
+from app.registration_service import cancel
 
 router = APIRouter(prefix="/api/events/{event_id}/registrations", tags=["Записи"])
 
 UNAUTHORIZED = {401: {"model": ErrorResponse, "description": "Не выполнен вход"}}
 NOT_FOUND = {404: {"model": ErrorResponse, "description": "Мероприятие не найдено"}}
+
+
+@router.delete('/me', status_code=204, summary='Отменить мою запись (BR-5)',
+               responses={**UNAUTHORIZED, **NOT_FOUND, 409: {'model': ErrorResponse, 'description': 'Мероприятие началось'}})
+def cancel_my_registration(event_id: int, user: CurrentUser, session: SessionDep):
+    cancel(session, event_id, user.id)
+    session.commit()
 
 
 @router.post(

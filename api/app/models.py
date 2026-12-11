@@ -9,10 +9,11 @@ from sqlalchemy import (
     Integer,
     Table,
     func,
+    select,
     text,
 )
-from sqlalchemy.dialects.postgresql import ExcludeConstraint
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.dialects.postgresql import ExcludeConstraint, JSONB
+from sqlalchemy.orm import Mapped, mapped_column, relationship, query_expression
 
 from app.db import Base
 
@@ -43,12 +44,10 @@ class User(Base):
         secondary=club_organizers, back_populates="organizers"
     )
 
-    def __str__(self) -> str:
-        return f"{self.full_name} <{self.email}>"
-
 
 class Club(Base):
     __tablename__ = "clubs"
+    __table_args__ = (Index('clubs_name_casefold_key', func.lower(text('name')), unique=True),)
 
     id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
     name: Mapped[str] = mapped_column(unique=True)
@@ -59,9 +58,6 @@ class Club(Base):
         secondary=club_organizers, back_populates="clubs"
     )
 
-    def __str__(self) -> str:
-        return self.name
-
 
 class Room(Base):
     __tablename__ = "rooms"
@@ -71,9 +67,6 @@ class Room(Base):
     name: Mapped[str] = mapped_column(unique=True)
     building: Mapped[str]
     capacity: Mapped[int] = mapped_column(Integer)  # integer, а не bigint: число мест
-
-    def __str__(self) -> str:
-        return self.name
 
 
 class Event(Base):
@@ -111,9 +104,8 @@ class Event(Base):
     club: Mapped[Club] = relationship()
     room: Mapped[Room] = relationship()
     author: Mapped[User] = relationship()
-
-    def __str__(self) -> str:
-        return self.title
+    tags: Mapped[list["Tag"]] = relationship(secondary="event_tags")
+    free_seats: Mapped[int | None] = query_expression()
 
 
 class Registration(Base):
@@ -138,13 +130,49 @@ class Registration(Base):
     event: Mapped[Event] = relationship()
     user: Mapped[User] = relationship()
 
-class AuthSession(Base):
-    __tablename__ = "session"
 
+class Tag(Base):
+    __tablename__ = 'tags'
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    name: Mapped[str] = mapped_column(unique=True)
+
+
+event_tags = Table(
+    'event_tags', Base.metadata,
+    Column('event_id', ForeignKey('events.id', ondelete='CASCADE'), primary_key=True),
+    Column('tag_id', ForeignKey('tags.id', ondelete='CASCADE'), primary_key=True),
+)
+
+FREE_SEATS = Event.capacity - (
+    select(func.count()).where(Registration.event_id == Event.id, Registration.status == 'active')
+    .correlate(Event).scalar_subquery()
+)
+
+
+class AuthSession(Base):
+    __tablename__ = 'session'
     id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
     token_hash: Mapped[str] = mapped_column(unique=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey('users.id', ondelete='CASCADE'), index=True)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
     expires_at: Mapped[datetime]
-
     user: Mapped[User] = relationship()
+
+
+class LoginAttempt(Base):
+    __tablename__ = 'login_attempts'
+    __table_args__ = (Index('login_attempts_email_time_idx', 'email', 'attempted_at'),)
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    email: Mapped[str]
+    attempted_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class AuditLog(Base):
+    __tablename__ = 'audit_log'
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now(), index=True)
+    user_id: Mapped[int | None] = mapped_column(ForeignKey('users.id', ondelete='SET NULL'))
+    action: Mapped[str]
+    identity: Mapped[str]
+    object_id: Mapped[str | None]
+    changes: Mapped[dict | None] = mapped_column(JSONB)

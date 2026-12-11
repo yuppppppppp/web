@@ -1,4 +1,9 @@
-from pydantic import AwareDatetime, BaseModel, EmailStr, Field, model_validator, ConfigDict
+from pydantic import AwareDatetime, BaseModel, Field, model_validator, ConfigDict, EmailStr
+
+
+class ClubCreate(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+    name: str = Field(min_length=2, max_length=100, examples=["Клуб робототехники"])
 
 
 class Club(BaseModel):
@@ -48,7 +53,21 @@ class EventUpdate(BaseModel):
 
 
 class EventRead(EventBase):
+    model_config = ConfigDict(from_attributes=True)
     id: int
+    status: str
+    club: Club
+    room: Room
+    free_seats: int = Field(description='Лимит минус активные записи', examples=[38])
+
+
+class RegistrationRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    event_id: int
+    user_id: int
+    status: str
+    created_at: AwareDatetime
 
 
 class EventPage(BaseModel):
@@ -59,16 +78,7 @@ class EventPage(BaseModel):
 
 
 class ErrorResponse(BaseModel):
-    detail: str = Field(examples=["Мероприятие не найдено"])
-
-class RegistrationRead(BaseModel):
-    model_config = ConfigDict(from_attributes=True)
-
-    id: int
-    event_id: int
-    user_id: int
-    status: str
-    created_at: AwareDatetime
+    detail: str | list[dict] = Field(examples=["Мероприятие не найдено"])
 
 
 class Participant(BaseModel):
@@ -77,19 +87,37 @@ class Participant(BaseModel):
     email: str
     created_at: AwareDatetime
 
+
 class UserRead(BaseModel):
     model_config = ConfigDict(from_attributes=True)
-
     id: int
     email: str
     full_name: str
     role: str
+    clubs: list[Club]
+
 
 class RegisterRequest(BaseModel):
-    email: EmailStr = Field(examples=["new.student@tsu.ru"])
-    full_name: str = Field(min_length=2, max_length=200, examples=["Иванов Иван"])
-    password: str = Field(min_length=15, max_length=128, examples=["correct password"])
+    email: EmailStr = Field(examples=['new.student@tsu.ru'])
+    full_name: str = Field(min_length=2, max_length=200, examples=['Мария Новикова'])
+    password: str = Field(min_length=15, max_length=128, examples=['correct horse battery'])
+
 
 class LoginRequest(BaseModel):
-    email: str = Field(examples=["new.student@tsu.ru"])
-    password: str = Field(examples=["correct password"])
+    email: str = Field(examples=['anna@web-ois.local'])
+    password: str = Field(examples=['webois-demo'])
+
+
+class PasswordChange(BaseModel):
+    old_password: str = Field(examples=['webois-demo'])
+    new_password: str = Field(min_length=15, max_length=128, examples=['my new long password'])
+
+
+class MyRegistration(BaseModel):
+    registration_id: int
+    event_id: int
+    title: str
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
+    club: Club
+    room: Room
