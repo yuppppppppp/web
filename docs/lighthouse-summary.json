@@ -1,0 +1,26 @@
+[
+  {
+    "mode": "ssr",
+    "lighthouseVersion": "13.4.1",
+    "fetchTime": "2026-12-17T16:17:05.349Z",
+    "url": "http://localhost:3000/",
+    "formFactor": "mobile",
+    "firstContentfulPaintMs": 2336.9285,
+    "largestContentfulPaintMs": 2564.3142,
+    "totalBlockingTimeMs": 518,
+    "seo": 1,
+    "runtimeError": null
+  },
+  {
+    "mode": "csr",
+    "lighthouseVersion": "13.4.1",
+    "fetchTime": "2026-12-17T16:21:13.947Z",
+    "url": "http://localhost:3000/",
+    "formFactor": "mobile",
+    "firstContentfulPaintMs": 23728.573999999997,
+    "largestContentfulPaintMs": 45372.684099999984,
+    "totalBlockingTimeMs": 235.99999999999636,
+    "seo": 1,
+    "runtimeError": null
+  }
+]

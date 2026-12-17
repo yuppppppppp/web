@@ -25,6 +25,9 @@ export default defineNuxtConfig({
     '/api/**': { proxy: `${process.env.API_INTERNAL_URL ?? 'http://localhost:8000'}/api/**` },
   },
 
-  vite: polling ? { server: { watch: { usePolling: true, interval: 300 } } } : {},
+  vite: {
+    ssr: { noExternal: ['unctx'] },
+    ...(polling ? { server: { watch: { usePolling: true, interval: 300 } } } : {}),
+  },
   watchers: polling ? { chokidar: { usePolling: true, interval: 300 } } : {},
 })

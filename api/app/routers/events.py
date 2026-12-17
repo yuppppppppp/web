@@ -5,48 +5,38 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, selectinload, with_expression
+from sqlalchemy.orm import Session, joinedload, with_expression
 
-from app.auth import CurrentUser, ensure_can_manage
+from app.auth import CurrentUser, OptionalUser, can_manage, ensure_can_manage
 from app.db import SessionDep, violated_constraint
-from app.models import Club, Event, Registration, Room
+from app.models import Club, Event, Room, FREE_SEATS
 from app.schemas import ErrorResponse, EventCreate, EventPage, EventRead, EventUpdate
 
 router = APIRouter(prefix="/api/events", tags=["Мероприятия"])
 
 NOT_FOUND = {404: {"model": ErrorResponse, "description": "Мероприятие не найдено"}}
 CONFLICT = {409: {"model": ErrorResponse, "description": "Нарушено бизнес-правило (BR-1, BR-6)"}}
+
 FORBIDDEN = {
     401: {"model": ErrorResponse, "description": "Не выполнен вход"},
     403: {"model": ErrorResponse, "description": "Нет прав на мероприятия этого клуба (BR-8)"},
 }
 
-TOMSK = timezone(timedelta(hours=7))
-ACTIVE = ("pending", "published")
+TOMSK = timezone(timedelta(hours=7))  # часовой пояс вуза: границы дат в фильтрах
+ACTIVE = ("pending", "published")     # статусы, при которых мероприятие держит аудиторию
 
-TAKEN = (
-    select(func.count())
-    .where(Registration.event_id == Event.id, Registration.status == "active")
-    .correlate(Event)
-    .scalar_subquery()
-)
-
-FOR_READ = (
-    selectinload(Event.club),
-    selectinload(Event.room),
-    with_expression(Event.free_seats, Event.capacity - TAKEN),
-)
-
-
-def get_event_or_404(session: Session, event_id: int) -> Event:
-    event = session.get(Event, event_id)
-    if event is None:
-        raise HTTPException(status.HTTP_404_NOT_FOUND, "Мероприятие не найдено")
-    return event
+FOR_READ = (joinedload(Event.club), joinedload(Event.room), with_expression(Event.free_seats, FREE_SEATS))
 
 
 def load_for_read(session: Session, event_id: int) -> Event:
     event = session.get(Event, event_id, options=FOR_READ, populate_existing=True)
+    if event is None:
+        raise HTTPException(404, 'Мероприятие не найдено')
+    return event
+
+
+def get_event_or_404(session: Session, event_id: int) -> Event:
+    event = session.get(Event, event_id)
     if event is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Мероприятие не найдено")
     return event
@@ -71,7 +61,7 @@ def check_business_rules(session: Session, data: dict, event_id: int | None = No
         Event.status.in_(ACTIVE),
         Event.starts_at < data["ends_at"],
         Event.ends_at > data["starts_at"],
-    )
+        )
     if event_id is not None:
         query = query.where(Event.id != event_id)
     other = session.scalars(query.limit(1)).first()
@@ -97,18 +87,25 @@ def commit_or_409(session: Session) -> None:
         raise
 
 
-@router.get("", response_model=EventPage, summary="Афиша")
+@router.get("", response_model=EventPage, summary="Афиша",
+            responses={422: {"model": ErrorResponse, "description": "Некорректные фильтры или пагинация"}})
 def list_events(
-    session: SessionDep,
-    club_id: Annotated[int | None, Query(description="Только мероприятия этого клуба")] = None,
-    date_from: Annotated[date | None, Query(description="Начиная с даты, включительно")] = None,
-    date_to: Annotated[date | None, Query(description="По дату, включительно")] = None,
-    page: Annotated[int, Query(ge=1, description="Номер страницы")] = 1,
-    size: Annotated[int, Query(ge=1, le=100, description="Мероприятий на странице")] = 20,
+        session: SessionDep,
+        club_id: Annotated[int | None, Query(description="Только мероприятия этого клуба")] = None,
+        room_id: Annotated[int | None, Query(description="Только мероприятия этой аудитории")] = None,
+        q: Annotated[str | None, Query(min_length=2, max_length=50, description="Подстрока названия без учёта регистра")] = None,
+        date_from: Annotated[date | None, Query(description="Начиная с даты, включительно")] = None,
+        date_to: Annotated[date | None, Query(description="По дату, включительно")] = None,
+        page: Annotated[int, Query(ge=1, description="Номер страницы")] = 1,
+        size: Annotated[int, Query(ge=1, le=100, description="Мероприятий на странице")] = 20,
 ):
     query = select(Event).where(Event.status == "published")
     if club_id is not None:
         query = query.where(Event.club_id == club_id)
+    if room_id is not None:
+        query = query.where(Event.room_id == room_id)
+    if q is not None:
+        query = query.where(func.strpos(func.lower(Event.title), func.lower(q)) > 0)
     if date_from is not None:
         query = query.where(Event.starts_at >= datetime.combine(date_from, time.min, TOMSK))
     if date_to is not None:
@@ -123,8 +120,11 @@ def list_events(
 
 
 @router.get("/{event_id}", response_model=EventRead, responses=NOT_FOUND, summary="Одно мероприятие")
-def get_event(event_id: int, session: SessionDep):
-    return load_for_read(session, event_id)
+def get_event(event_id: int, user: OptionalUser, session: SessionDep):
+    event = load_for_read(session, event_id)
+    if event.status != 'published' and not can_manage(user, event.club):
+        raise HTTPException(404, 'Мероприятие не найдено')
+    return event
 
 
 @router.post(
@@ -164,7 +164,7 @@ def update_event(event_id: int, payload: EventUpdate, user: CurrentUser, session
     for name, value in checked.items():
         setattr(event, name, value)
     commit_or_409(session)
-    return load_for_read(session, event_id)
+    return load_for_read(session, event.id)
 
 
 @router.delete(

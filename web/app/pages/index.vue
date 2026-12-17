@@ -5,6 +5,15 @@ const PAGE_SIZE = 6
 
 const route = useRoute()
 const config = useRuntimeConfig()
+const next7 = computed(() => route.query.days === '7')
+// SSR записывает дату в payload: гидратация использует ту же дату даже около полуночи.
+const today = useState('tomsk-today', () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tomsk' }).format(new Date()))
+const weekEnd = computed(() => {
+  const date = new Date(`${today.value}T00:00:00Z`)
+  date.setUTCDate(date.getUTCDate() + 7)
+  return date.toISOString().slice(0, 10)
+})
 
 const clubId = computed(() => Number(route.query.club) || undefined)
 const page = computed(() => Math.max(1, Number(route.query.page) || 1))
@@ -12,7 +21,9 @@ const page = computed(() => Math.max(1, Number(route.query.page) || 1))
 const { data: clubs } = await useFetch<Club[]>('/api/clubs')
 
 const { data: afisha, error } = await useFetch<EventPage>('/api/events', {
-  query: { club_id: clubId, page, size: PAGE_SIZE },
+  query: { club_id: clubId, page, size: PAGE_SIZE,
+    date_from: computed(() => next7.value ? today.value : undefined),
+    date_to: computed(() => next7.value ? weekEnd.value : undefined) },
 })
 
 if (error.value) {
@@ -21,9 +32,10 @@ if (error.value) {
 
 const pages = computed(() => Math.ceil((afisha.value?.total ?? 0) / PAGE_SIZE))
 
-function afishaLink(club?: number, toPage = 1) {
+function afishaLink(club?: number, toPage = 1, sevenDays = next7.value) {
   const query: Record<string, string> = {}
   if (club) query.club = String(club)
+  if (sevenDays) query.days = '7'
   if (toPage > 1) query.page = String(toPage)
   return { path: '/', query }
 }
@@ -57,6 +69,11 @@ useSeoMeta({
       >
         {{ club.name }}
       </NuxtLink>
+    </nav>
+
+    <nav class="filters" aria-label="Даты">
+      <NuxtLink :to="afishaLink(clubId, 1, false)" class="chip" :class="{ 'chip--active': !next7 }">Все даты</NuxtLink>
+      <NuxtLink :to="afishaLink(clubId, 1, true)" class="chip" :class="{ 'chip--active': next7 }">Ближайшие 7 дней</NuxtLink>
     </nav>
 
     <p v-if="!afisha?.items.length" class="empty">Здесь пока пусто — загляните позже.</p>

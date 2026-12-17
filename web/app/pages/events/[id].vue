@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import type { EventItem } from '~/types/api'
+import { formatDate, formatTimeRange, seatsLabel } from '~/utils/format'
 
 const route = useRoute()
 const config = useRuntimeConfig()
 
-const { data: event, error } = await useFetch<EventItem>(() => `/api/events/${route.params.id}`)
+const { data: event, error } = await useFetch<EventItem>(() => `/api/events/${route.params.id}`, {
+  $fetch: useRequestFetch(),
+})
 
 if (error.value) {
   const notFound = error.value.status === 404 || error.value.status === 422

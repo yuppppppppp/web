@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import type { EventItem } from '~/types/api'
+import { formatDate, formatTimeRange, seatsLabel } from '~/utils/format'
 
 defineProps<{ event: EventItem }>()
 </script>
 
 <template>
   <article class="card">
-    <p class="card__club">{{ event.club?.name }}</p>
+    <p class="card__club"><NuxtLink :to="`/clubs/${event.club.slug}`">{{ event.club.name }}</NuxtLink></p>
     <h2 class="card__title">
       <NuxtLink :to="`/events/${event.id}`">{{ event.title }}</NuxtLink>
     </h2>
