@@ -7,6 +7,7 @@ const emit = defineEmits<{ changed: [] }>()
 
 const user = useUser()
 const route = useRoute()
+const eventStatus = useEventStatus(() => props.event)
 
 const { data: mine, status, refresh } = await useFetch<{ registrations: MyRegistration[] }>('/bff/my', {
   server: false,
@@ -36,7 +37,7 @@ async function act(method: 'POST' | 'DELETE') {
 </script>
 
 <template>
-  <div class="register">
+  <div v-if="eventStatus === 'published'" class="register">
     <NuxtLink v-if="!user" class="button" :to="{ path: '/login', query: { next: route.fullPath } }">
       Войти, чтобы записаться
     </NuxtLink>

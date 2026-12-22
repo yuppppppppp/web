@@ -5,6 +5,14 @@ const route = useRoute()
 const config = useRuntimeConfig()
 
 const { data: event, error, refresh } = await useFetch<EventItem>(() => `/api/events/${route.params.id}`)
+const eventForStatus = computed(() => event.value ?? { id: 0, status: '' } as EventItem)
+const eventStatus = useEventStatus(eventForStatus)
+const liveRefreshRevision = useLiveRefreshRevision()
+const eventNoLongerPublic = ref(false)
+watch(liveRefreshRevision, async () => {
+  await refresh()
+  eventNoLongerPublic.value = error.value?.status === 404
+})
 
 if (error.value) {
   const notFound = error.value.status === 404 || error.value.status === 422
@@ -47,7 +55,7 @@ useSeoMeta({
 </script>
 
 <template>
-  <article v-if="event" class="event">
+  <article v-if="event && !eventNoLongerPublic" class="event">
     <NuxtLink to="/" class="back">← Вся афиша</NuxtLink>
     <p class="card__club">{{ event.club?.name }}</p>
     <h1>{{ event.title }}</h1>
@@ -63,6 +71,7 @@ useSeoMeta({
 
     <p class="event__description">{{ event.description }}</p>
 
-    <RegisterButton v-if="event.status === 'published'" :event="event" @changed="refresh()" />
+    <EventViewers :event-id="event.id" v-if="eventStatus === 'published'" />
+    <RegisterButton v-if="eventStatus === 'published'" :event="event" @changed="refresh()" />
   </article>
 </template>

@@ -8,7 +8,7 @@ const TEXTS: Record<number, { title: string, hint: string }> = {
   404: { title: 'Такой страницы нет', hint: 'Возможно, мероприятие удалили или в адресе опечатка.' },
 }
 const text = computed(() =>
-    TEXTS[props.error.status] ?? { title: 'Что-то пошло не так', hint: 'Попробуйте обновить страницу через минуту.' },
+    TEXTS[Number(props.error.status)] ?? { title: 'Что-то пошло не так', hint: 'Попробуйте обновить страницу через минуту.' },
 )
 
 useSeoMeta({ title: () => text.value.title })

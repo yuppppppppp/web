@@ -1,6 +1,7 @@
 import asyncio
 import json
 import logging
+from collections import defaultdict
 from dataclasses import dataclass, field
 
 import psycopg
@@ -15,16 +16,16 @@ logger= logging.getLogger("app.live")
 
 LISTEN_DSN = make_url(DATABASE_URL).set(drivername="postgresql").render_as_string(hide_password=False)
 
-def notify_seats(session: Session, event_id: int) -> None:
-    free = session.scalar(select(FREE_SEATS).where(Event.id == event_id))
-    payload = json.dumps({"event_id": event_id, "free_seats": free})
-    session.execute(select(func.pg_notify(CHANNEL, payload)))
-
 def seats_snapshot(session: Session) -> list[dict]:
     rows = session.execute(
-        select(Event.id, FREE_SEATS).where(Event.status == "published", Event.starts_at > func.now())
+        select(Event.id, FREE_SEATS, Event.status).where(
+            Event.status == "published", Event.starts_at > func.now()
+        )
     ).all()
-    return [{"event_id": event_id, "free_seats": free} for event_id, free in rows]
+    return [
+        {"event_id": event_id, "free_seats": free, "status": status}
+        for event_id, free, status in rows
+    ]
 
 @dataclass(eq=False)
 class Subscription:
@@ -71,3 +72,49 @@ class SeatsHub:
                 await asyncio.sleep(2)
 
 hub = SeatsHub()
+
+
+@dataclass(eq=False)
+class ViewerSubscription:
+    event_id: int
+    queue: asyncio.Queue[str] = field(default_factory=lambda: asyncio.Queue(maxsize=100))
+    dropped: bool = False
+
+
+class ViewersHub:
+    """Viewer counts are intentionally process-local for this exercise."""
+
+    def __init__(self) -> None:
+        self._subscriptions: dict[int, set[ViewerSubscription]] = defaultdict(set)
+
+    def count(self, event_id: int) -> int:
+        return len(self._subscriptions.get(event_id, ()))
+
+    def subscribe(self, event_id: int) -> ViewerSubscription:
+        subscription = ViewerSubscription(event_id)
+        self._subscriptions[event_id].add(subscription)
+        self.publish(event_id, exclude=subscription)
+        return subscription
+
+    def unsubscribe(self, subscription: ViewerSubscription) -> None:
+        subscriptions = self._subscriptions.get(subscription.event_id)
+        if subscriptions is None or subscription not in subscriptions:
+            return
+        subscriptions.remove(subscription)
+        if not subscriptions:
+            self._subscriptions.pop(subscription.event_id, None)
+        self.publish(subscription.event_id)
+
+    def publish(self, event_id: int, exclude: ViewerSubscription | None = None) -> None:
+        payload = json.dumps({"event_id": event_id, "viewers": self.count(event_id)})
+        for subscription in list(self._subscriptions.get(event_id, ())):
+            if subscription is exclude:
+                continue
+            try:
+                subscription.queue.put_nowait(payload)
+            except asyncio.QueueFull:
+                subscription.dropped = True
+                self._subscriptions[event_id].discard(subscription)
+
+
+viewers_hub = ViewersHub()
