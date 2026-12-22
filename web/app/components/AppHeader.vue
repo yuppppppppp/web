@@ -20,7 +20,10 @@ async function logout() {
           <span class="header__user">{{ user.full_name }}</span>
           <button class="header__logout" @click="logout">Выйти</button>
         </template>
-        <NuxtLink v-else to="/login">Войти</NuxtLink>
+        <template v-else>
+          <NuxtLink to="/login">Войти</NuxtLink>
+          <NuxtLink to="/register">Регистрация</NuxtLink>
+        </template>
       </nav>
     </div>
   </header>

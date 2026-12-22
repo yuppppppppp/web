@@ -25,6 +25,12 @@ export interface EventItem {
   free_seats: number
 }
 
+export interface Participant {
+  user_id: number
+  full_name: string
+  created_at: string
+}
+
 export interface EventPage {
   items: EventItem[]
   total: number

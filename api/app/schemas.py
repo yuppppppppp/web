@@ -74,7 +74,6 @@ class RegistrationRead(BaseModel):
 class Participant(BaseModel):
     user_id: int
     full_name: str
-    email: str
     created_at: AwareDatetime
 
 class UserRead(BaseModel):

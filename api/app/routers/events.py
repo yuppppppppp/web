@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session, selectinload, with_expression
 
 from app.auth import CurrentUser,  OptionalUser, can_manage, ensure_can_manage
 from app.db import SessionDep, violated_constraint
-from app.models import Club, Event, Registration, Room
-from app.schemas import ErrorResponse, EventCreate, EventPage, EventRead, EventUpdate
+from app.models import Club, Event, Registration, Room, User
+from app.schemas import ErrorResponse, EventCreate, EventPage, EventRead, EventUpdate, Participant
 
 router = APIRouter(prefix="/api/events", tags=["Мероприятия"])
 
@@ -168,6 +168,21 @@ def update_event(event_id: int, payload: EventUpdate, user: CurrentUser, session
         setattr(event, name, value)
     commit_or_409(session)
     return load_for_read(session, event_id)
+
+
+@router.get("/{event_id}/registrations", response_model=list[Participant], responses={**NOT_FOUND, **FORBIDDEN}, summary="Участники мероприятия")
+def list_participants(event_id: int, user: CurrentUser, session: SessionDep):
+    event = session.scalar(select(Event).options(selectinload(Event.club)).where(Event.id == event_id))
+    if event is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Мероприятие не найдено")
+    ensure_can_manage(user, event.club)
+    rows = session.execute(
+        select(User.id, User.full_name, Registration.created_at)
+        .join(Registration, Registration.user_id == User.id)
+        .where(Registration.event_id == event_id, Registration.status == "active")
+        .order_by(Registration.created_at, Registration.id)
+    ).all()
+    return [Participant(user_id=row.id, full_name=row.full_name, created_at=row.created_at) for row in rows]
 
 
 @router.delete(

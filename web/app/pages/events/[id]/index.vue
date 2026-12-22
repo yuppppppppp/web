@@ -3,8 +3,11 @@ import type { EventItem } from '~/types/api'
 
 const route = useRoute()
 const config = useRuntimeConfig()
+const user = useUser()
 
-const { data: event, error, refresh } = await useFetch<EventItem>(() => `/api/events/${route.params.id}`)
+const { data: event, error, refresh } = await useFetch<EventItem>(() => `/api/events/${route.params.id}`, {
+  $fetch: useRequestFetch(),
+})
 
 if (error.value) {
   const notFound = error.value.status === 404 || error.value.status === 422
@@ -29,6 +32,9 @@ const when = computed(() =>
 const description = computed(() =>
     event.value ? `${when.value}, ${event.value.room.name}. ${event.value.description}` : '',
 )
+const canManageEvent = computed(() => Boolean(event.value && user.value && (
+  user.value.role === 'admin' || user.value.clubs.some(club => club.id === event.value?.club_id)
+)))
 
 useSeoMeta({
   title: () => event.value?.title,
@@ -65,6 +71,13 @@ useSeoMeta({
 
     <p class="event__description">{{ event.description }}</p>
 
+    <NuxtLink
+      v-if="canManageEvent"
+      class="button"
+      :to="`/events/${event.id}/edit`"
+    >Изменить</NuxtLink>
+
     <RegisterButton v-if="event.status === 'published'" :event="event" @changed="refresh()" />
+    <EventParticipants v-if="canManageEvent && event" :event-id="event.id" />
   </article>
 </template>
